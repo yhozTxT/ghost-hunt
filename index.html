@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<!--
+  作品名: おばけ退治！
+  作者：yhozTxT
+  出典・参考:
+    - A-Frame ライブラリ: https://aframe.io/ (A-Frame Authors, MIT License)
+    - SE/効果音　OtoLogic様(https://otologic.jp/free/se/percussive-accent01.html)
+  生成AIの利用:
+    - おばけが穴から出たり引っ込んだりする動きなど、ゲームのギミック部分の作成に生成AIを使用
+    - 生成されたコードを確認し、一部を自分で修正・調整
+    - AIで生成した360度背景
+
+-->
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>おばけ退治！</title>
+  <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+</head>
+<body>
+  <a-scene id="game-scene" xr-mode-ui="XRMode: xr" background="color: #1b2838">
+
+ <!-- 360度背景画像の読み込み -->
+  <a-assets>
+    <img id="arcade360" src="images/panorama.png">
+  </a-assets>
+  <!-- 360度背景の設定 -->
+    <a-sky src="#arcade360" rotation="0 0 0" hide-on-enter-ar></a-sky>
+
+    <!-- カメラと操作に関する設定 -->
+    <a-entity id="camera-rig" position="0 0 0">
+      <a-camera look-controls></a-camera>
+      <a-entity cursor="rayOrigin: mouse" raycaster="objects: .clickable"></a-entity>
+      <a-entity laser-controls="hand: left" raycaster="objects: .clickable; far: 8"></a-entity>
+      <a-entity laser-controls="hand: right" raycaster="objects: .clickable; far: 8"></a-entity>
+    </a-entity>
+
+    <!-- 照明 -->
+    <a-light type="ambient" color="#b8c7d9" intensity="0.8"></a-light>
+    <a-light type="directional" color="#ffffff" intensity="0.9" position="2 4 2"></a-light>
+
+    <!-- 目の前にお化け台を配置 -->
+    <a-entity id="obake-table" position="0 0.85 -1.5">
+      <a-box position="0 -0.08 0" width="1.5" height="0.16" depth="0.65" color="#8d5b4c"></a-box>
+
+      <!-- 3つの穴・それぞれの穴から出てくるお化け -->
+      <a-entity class="hole-unit" position="-0.45 0 0">
+        <a-cylinder radius="0.18" height="0.03" color="#2b1e19"></a-cylinder>
+        <a-entity class="obake-mover" position="0 -0.22 0">
+          <a-sphere class="clickable obake-target" position="0 0.14 0" radius="0.13" color="#f8f9fa">
+            <a-sphere position="-0.045 0.03 0.11" radius="0.022" color="#111827"></a-sphere>
+            <a-sphere position="0.045 0.03 0.11" radius="0.022" color="#111827"></a-sphere>
+          </a-sphere>
+        </a-entity>
+      </a-entity>
+
+      <a-entity class="hole-unit" position="0 0 0">
+        <a-cylinder radius="0.18" height="0.03" color="#2b1e19"></a-cylinder>
+        <a-entity class="obake-mover" position="0 -0.22 0">
+          <a-sphere class="clickable obake-target" position="0 0.14 0" radius="0.13" color="#f8f9fa">
+            <a-sphere position="-0.045 0.03 0.11" radius="0.022" color="#111827"></a-sphere>
+            <a-sphere position="0.045 0.03 0.11" radius="0.022" color="#111827"></a-sphere>
+          </a-sphere>
+        </a-entity>
+      </a-entity>
+
+      <a-entity class="hole-unit" position="0.45 0 0">
+        <a-cylinder radius="0.18" height="0.03" color="#2b1e19"></a-cylinder>
+        <a-entity class="obake-mover" position="0 -0.22 0">
+          <a-sphere class="clickable obake-target" position="0 0.14 0" radius="0.13" color="#f8f9fa">
+            <a-sphere position="-0.045 0.03 0.11" radius="0.022" color="#111827"></a-sphere>
+            <a-sphere position="0.045 0.03 0.11" radius="0.022" color="#111827"></a-sphere>
+          </a-sphere>
+        </a-entity>
+      </a-entity>
+    </a-entity>
+
+    <!-- スコア・残り時間ボード -->
+    <a-entity id="hud-board" position="0 1.38 -1.5">
+      <a-plane width="1.25" height="0.34" color="#111827"></a-plane>
+      <a-text id="score-text" value="SCORE: 0" align="center" color="#ffd166" width="2.2" position="-0.28 0.04 0.02"></a-text>
+      <a-text id="time-text" value="TIME: 30" align="center" color="#90e0ef" width="2.2" position="0.28 0.04 0.02"></a-text>
+      <a-text id="status-text" value="PLAYING" align="center" color="#a8dadc" width="1.8" position="0 -0.09 0.02"></a-text>
+    </a-entity>
+
+    <!-- リスタートボタン -->
+    <a-entity id="restart-panel" position="0 1.7 -1.5" visible="false">
+      <a-box id="restart-btn" width="0.62" height="0.20" depth="0.1" color="#ffbe0b">
+        <a-text value="RETRY" align="center" color="#111827" width="2.0" position="0 0 0.06"></a-text>
+      </a-box>
+    </a-entity>
+  </a-scene>
+
+  <script>
+    const GAME_DURATION = 30;
+    const OBAKE_BASE_COLOR = '#f8f9fa';
+    const OBAKE_HIT_COLOR = '#ff595e';
+
+    const movers = Array.from(document.querySelectorAll('.obake-mover'));
+    const targets = Array.from(document.querySelectorAll('.obake-target'));
+    const scoreText = document.querySelector('#score-text');
+    const timeText = document.querySelector('#time-text');
+    const statusText = document.querySelector('#status-text');
+    const restartPanel = document.querySelector('#restart-panel');
+    const restartBtn = document.querySelector('#restart-btn');
+    const ponSound = new Audio('sounds/pon.mp3');ponSound.volume = 0.7;
+
+    let score = 0;
+    let timeLeft = GAME_DURATION;
+    let isPlaying = false;
+    let spawnTimer = null;
+    let countdownTimer = null;
+    const isUp = movers.map(() => false);
+
+    function setRestartEnabled(enabled) {
+      restartPanel.setAttribute('visible', enabled);
+      if (enabled) {
+        restartBtn.classList.add('clickable');
+      } else {
+        restartBtn.classList.remove('clickable');
+      }
+    }
+
+    function setObakeHeight(index, up) {
+      isUp[index] = up;
+      const mover = movers[index];
+      const targetY = up ? 0.08 : -0.22;
+      mover.removeAttribute('animation__move');
+      mover.setAttribute(
+        'animation__move',
+        `property: position; to: 0 ${targetY} 0; dur: 180; easing: easeOutQuad`
+      );
+    }
+
+    function stopTimers() {
+      if (spawnTimer) {
+        clearInterval(spawnTimer);
+        spawnTimer = null;
+      }
+      if (countdownTimer) {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+      }
+    }
+
+    function finishGame() {
+      isPlaying = false;
+      stopTimers();
+      statusText.setAttribute('value', 'TIME UP!');
+      statusText.setAttribute('color', '#ff6b6b');
+
+      movers.forEach((_, idx) => {
+        setObakeHeight(idx, false);
+      });
+
+      setRestartEnabled(true);
+    }
+
+    function startGame() {
+      stopTimers();
+      score = 0;
+      timeLeft = GAME_DURATION;
+      isPlaying = true;
+
+      scoreText.setAttribute('value', `SCORE: ${score}`);
+      timeText.setAttribute('value', `TIME: ${timeLeft}`);
+      statusText.setAttribute('value', 'PLAYING');
+      statusText.setAttribute('color', '#a8dadc');
+      setRestartEnabled(false);
+
+      movers.forEach((_, idx) => {
+        setObakeHeight(idx, false);
+      });
+
+      countdownTimer = setInterval(() => {
+        timeLeft -= 1;
+        timeText.setAttribute('value', `TIME: ${Math.max(timeLeft, 0)}`);
+        if (timeLeft <= 0) {
+          finishGame();
+        }
+      }, 1000);
+
+      spawnTimer = setInterval(() => {
+        if (!isPlaying) return;
+        const idx = Math.floor(Math.random() * movers.length);
+        setObakeHeight(idx, !isUp[idx]);
+      }, 850);
+    }
+
+    targets.forEach((target, idx) => {
+      target.addEventListener('click', () => {
+        if (!isPlaying || !isUp[idx]) return;
+
+        ponSound.currentTime = 0;
+        ponSound.play();
+
+        score += 1;
+        scoreText.setAttribute('value', `SCORE: ${score}`);
+        target.setAttribute('color', OBAKE_HIT_COLOR);
+        setObakeHeight(idx, false);
+        setTimeout(() => {
+          target.setAttribute('color', OBAKE_BASE_COLOR);
+        }, 180);
+      });
+    });
+
+    restartBtn.addEventListener('click', () => {
+      if (isPlaying) return;
+      startGame();
+    });
+
+    startGame();
+  </script>
+</body>
+</html>
